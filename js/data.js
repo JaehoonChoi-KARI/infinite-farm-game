@@ -2,7 +2,7 @@
 // The farm rules (farm.js), the bot and the balance tool all read these, so a change here
 // is measured the same way it is played.
 
-export const VERSION = '1.0.1';
+export const VERSION = '1.0.2';
 export const GAME_KEY = 'infarm'; // localStorage prefix: infarm.slot.1 … infarm.prefs
 
 // ---- crops ----------------------------------------------------------------------------
@@ -59,15 +59,16 @@ export function tierOf(level) {
 // smooth curve. The anchors come from tools/balance.html?calib=4, which measures the bot's
 // income at each level and sets cost = income × LEVEL_MINUTES, so 스마트팜 (Lv150) takes
 // about 5 hours of play (user, 3차). Past the last anchor costs grow COST_GROWTH_AFTER a level.
-export const LEVEL_MINUTES = L => // target play time for one level, in minutes
-  L < 10 ? 1 + (L - 1) * 0.28 // 텃밭: quick first levels (about 20 min in all)
-    : L < 20 ? 3 // 비닐하우스: 30 min
-      : L < 50 ? 3.2 // 실버농장: about 95 min
-        : L < 150 ? 1.7 // 골드농장: about 170 min, small steps of sell bonus and land
-          : 3; // 스마트팜 and on, endless
+export const PACE = 1.1; // 5차: the user found v1.0.1 fast; everything takes 10% longer
+export const LEVEL_MINUTES = L => PACE * ( // target play time for one level, in minutes
+  L < 10 ? 1 + (L - 1) * 0.28 // 텃밭: quick first levels (about 22 min in all)
+    : L < 20 ? 3 // 비닐하우스: 33 min
+      : L < 50 ? 3.2 // 실버농장: about 105 min
+        : L < 150 ? 1.7 // 골드농장: about 187 min, small steps of sell bonus and land
+          : 3); // 스마트팜 and on, endless
 export let COST_ANCHORS = [
-  [1, 16_000], [4, 83_000], [7, 210_000], [10, 430_000], [15, 570_000], [20, 990_000],
-  [25, 1_050_000], [30, 1_700_000], [35, 2_400_000], [40, 15_000_000], [45, 16_000_000], [50, 26_000_000],
+  [1, 18_000], [4, 93_000], [7, 240_000], [10, 480_000], [15, 640_000], [20, 1_100_000],
+  [25, 1_200_000], [30, 1_700_000], [35, 2_400_000], [40, 15_000_000], [45, 16_000_000], [50, 26_000_000],
   [55, 460_000_000], [60, 1_200_000_000], [65, 1_300_000_000], [70, 1_600_000_000], [75, 1_700_000_000], [80, 1_900_000_000],
   [85, 2_100_000_000], [90, 2_400_000_000], [95, 2_400_000_000], [100, 2_500_000_000], [105, 2_600_000_000], [110, 3_100_000_000],
   [115, 3_700_000_000], [120, 4_500_000_000], [125, 4_700_000_000], [130, 4_800_000_000], [135, 5_700_000_000], [140, 6_100_000_000],
@@ -98,7 +99,14 @@ export function levelCost(level) {
 // Each level sells everything a little dearer: the reason to keep levelling past 150.
 export const SELL_BONUS_PER_LEVEL = 0.04;
 export const sellMult = level => 1 + SELL_BONUS_PER_LEVEL * (level - 1);
-export const sellValue = (step, level) => nice(CROPS[step].value * sellMult(level));
+// `bonus`: extra share on top, e.g. CODEX_SELL_BONUS once the 도감 is complete.
+export const sellValue = (step, level, bonus = 0) => nice(CROPS[step].value * (sellMult(level) + bonus));
+
+// ---- 도감 (js/codex.js) ----------------------------------------------------------------------
+// A page opens when its crop unlocks. Answering its quiz right the first time pays this share
+// of the current level-up cost; reading every page makes everything sell dearer for good.
+export const CODEX_REWARD = 0.5;
+export const CODEX_SELL_BONUS = 0.1;
 
 // ---- land ---------------------------------------------------------------------------------
 // Starts 4x3 and gains a column, then a row, every few levels (slower later); 줌 shows it.
@@ -130,6 +138,11 @@ export const WORKER_KEYS = Object.keys(WORKERS);
 export const WORKER_PRICE_GROWTH = 1.25; // each worker of a type you already have costs more
 export const workerPrice = (type, level, owned) =>
   nice(levelCost(level) * WORKERS[type].price * WORKER_PRICE_GROWTH ** owned);
+// 일꾼 밥값 (user, 5차): workers eat part of every harvest (a robot runs on electricity),
+// so a bigger crew earns a little less per crop. Tuned so the whole game is ~10% slower.
+export const UPKEEP_PER_WORKER = 0.009; // share of each harvest one worker eats
+export const UPKEEP_MAX = 0.12; // the crew never eats more than this share
+export const upkeepShare = workers => Math.min(UPKEEP_MAX, UPKEEP_PER_WORKER * workers);
 export const maxWorkers = level => (level < WORKERS.planter.unlock ? 0 : Math.min(40, 1 + Math.floor((level - 5) / 4)));
 export const maxWorkerLevel = level => (level < 50 ? 5 : 10);
 // New workers from the shop start higher later on, so Lv10 workers are reachable.
@@ -174,7 +187,7 @@ export function unlocksAt(level) {
   const out = [];
   const t = TIERS.find(x => x.from === level);
   if (t && level > 1) out.push(`🏡 ${josa(t.name, '이', '가')} 되었어요!`);
-  CROPS.forEach(c => { if (c.unlock === level && level > 1) out.push(`${josa(c.name, '을', '를')} 만들 수 있어요`); });
+  CROPS.forEach(c => { if (c.unlock === level && level > 1) out.push(`${josa(c.name, '을', '를')} 만들 수 있어요 (📖 도감에 새 글)`); });
   for (const k of WORKER_KEYS) if (WORKERS[k].unlock === level) out.push(`${WORKERS[k].icon} ${josa(WORKERS[k].name, '을', '를')} 살 수 있어요`);
   for (const k of FEATURE_KEYS) if (FEATURES[k].unlock === level) out.push(`${FEATURES[k].icon} '${FEATURES[k].name}' 버튼이 생겼어요`);
   if (level === GREENHOUSE_LEVEL) out.push('채소가 1.5배 빨리 자라요');

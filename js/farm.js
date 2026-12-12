@@ -3,10 +3,10 @@
 // reads `events` (drained every frame) to play sounds and effects.
 
 import {
-  CROPS, GOLD_STEP, maxStep, SEED_COST, GROW_SEC, WATER_SPEED, growSpeed, levelCost, sellValue,
+  CROPS, GOLD_STEP, maxStep, nice, SEED_COST, GROW_SEC, WATER_SPEED, growSpeed, levelCost, sellValue,
   landSize, WORKERS, WORKER_KEYS, workerPrice, maxWorkers, maxWorkerLevel, shopWorkerLevel,
   workerSpeed, workerWorkSec, waterRadius, ROBOT_BONUS_LV, FEATURES, OFFLINE_MAX_SEC, OFFLINE_RATE, EARN_WINDOW_SEC,
-  SMART_LEVEL,
+  SMART_LEVEL, CODEX_REWARD, CODEX_SELL_BONUS, upkeepShare,
 } from './data.js';
 
 const SEED = -1;
@@ -94,12 +94,42 @@ export class Farm {
   harvest(i, by = 'hand') {
     const c = this.cell(i);
     if (!c || c.s < 0) return 0;
-    const v = sellValue(c.s, this.level);
     this.save.cells[i] = null;
-    this.earn(v);
+    const { net, food } = this.sell(c.s);
     this.save.stats.harvests++;
-    this.emit({ type: 'harvest', i, step: c.s, value: v, by });
-    return v;
+    this.emit({ type: 'harvest', i, step: c.s, value: net, food, by });
+    return net;
+  }
+
+  // What a crop sells for now (farm level, plus the 도감 bonus once it is complete).
+  value(step) { return sellValue(step, this.level, this.codexDone() ? CODEX_SELL_BONUS : 0); }
+
+  // ---- 도감 ------------------------------------------------------------------------------------------
+  codexOpen(step) { return step >= 0 && step < CROPS.length && this.level >= CROPS[step].unlock; }
+  codexRead(step) { return this.save.codex.read.includes(step); }
+  codexDone() { return this.save.codex.read.length >= CROPS.length; }
+  codexUnread() { return CROPS.map((_, k) => k).filter(k => this.codexOpen(k) && !this.codexRead(k)); }
+
+  // The page's quiz was answered: a right answer the first time marks it read and pays.
+  answerCodex(step, choice, correct) {
+    if (!this.codexOpen(step)) return 'locked';
+    if (choice !== correct) return 'wrong';
+    if (this.codexRead(step)) return 'again';
+    this.save.codex.read.push(step);
+    const reward = nice(levelCost(this.level) * CODEX_REWARD);
+    this.earn(reward);
+    this.emit({ type: 'codexRead', step, reward });
+    if (this.codexDone()) this.emit({ type: 'codexDone' });
+    return 'read';
+  }
+
+  // Selling a crop: the workers eat their share first (일꾼 밥값), the rest is money.
+  sell(step) {
+    const v = this.value(step);
+    const food = Math.floor(v * upkeepShare(this.save.workers.length));
+    this.earn(v - food);
+    this.save.stats.food += food;
+    return { net: v - food, food };
   }
 
   earn(v) {
@@ -184,7 +214,7 @@ export class Farm {
     if (s.carry && w) {
       // put the carried crop back on the nearest empty land (or sell it if there is none)
       const i = this.nearest(w.x, w.y, j => this.isEmpty(j) && !this.res.has(j));
-      if (i >= 0) this.save.cells[i] = s.carry; else this.earn(sellValue(s.carry.s, this.level));
+      if (i >= 0) this.save.cells[i] = s.carry; else this.sell(s.carry.s);
     }
     for (const [k, v] of this.res) if (v === id) this.res.delete(k);
     dropTask(s);
@@ -404,7 +434,7 @@ export class Farm {
   // What every crop on the land would sell for now.
   landValue() {
     let v = 0;
-    for (const c of this.save.cells) if (c && c.s >= 0) v += sellValue(c.s, this.level);
+    for (const c of this.save.cells) if (c && c.s >= 0) v += this.value(c.s);
     return v;
   }
 
@@ -469,7 +499,7 @@ export class Farm {
       } else {
         // the partner went away meanwhile: set the crop down somewhere (or sell it)
         const i = !b ? t.j : this.nearest(w.x, w.y, j => this.isEmpty(j) && !this.res.has(j));
-        if (i >= 0) this.save.cells[i] = carry; else this.earn(sellValue(carry.s, this.level));
+        if (i >= 0) this.save.cells[i] = carry; else this.sell(carry.s);
       }
     }
     done();

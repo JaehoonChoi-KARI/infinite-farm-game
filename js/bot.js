@@ -4,9 +4,11 @@
 
 import { Farm } from './farm.js';
 import { defaultSave } from './save.js';
+import { CODEX } from './codex.js';
 import { levelCost, maxWorkerLevel, WORKER_KEYS, WORKERS, SEED_COST } from './data.js';
 
 export const ACT_SEC = 1.4; // a kid's tap / drag pace
+export const READ_SEC = 40; // a kid reading one 도감 page and answering its quiz (no taps meanwhile)
 export const HIRE_SHARE = 0.6; // buys a worker when it costs at most this much of the next level-up
 
 export class Bot {
@@ -19,6 +21,7 @@ export class Bot {
   }
 
   step(dt) {
+    if (this.reading > 0) { this.reading -= dt; return; }
     this.t += dt;
     while (this.t >= this.actSec) {
       this.t -= this.actSec;
@@ -31,6 +34,12 @@ export class Bot {
   act() {
     const f = this.f, s = f.save;
     if (s.money >= levelCost(s.level)) { f.levelUp(); return 'levelUp'; }
+    const page = f.codexUnread()[0];
+    if (page !== undefined) {
+      f.answerCodex(page, CODEX[page].quiz.answer, CODEX[page].quiz.answer);
+      this.reading = READ_SEC;
+      return 'codex';
+    }
     if (this.hire()) return 'hire';
     if (this.mergeWorkers()) return 'workerMerge';
     if (f.featureReady('harvestAll') && this.count(i => f.isCrop(i) && f.cell(i).s >= f.cap) >= 2) { f.useFeature('harvestAll'); return 'harvestAll'; }

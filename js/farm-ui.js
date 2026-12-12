@@ -5,11 +5,12 @@ import { Farm } from './farm.js';
 import { Camera, Renderer, CELL } from './render.js';
 import {
   CROPS, fmt, levelCost, tierOf, unlocksAt, WORKERS, WORKER_KEYS, maxWorkers, maxWorkerLevel,
-  shopWorkerLevel, FEATURES, FEATURE_KEYS, SEED_COST, OFFLINE_MAX_SEC, OFFLINE_MIN_SEC, SMART_LEVEL, sellValue, josa,
+  shopWorkerLevel, FEATURES, FEATURE_KEYS, SEED_COST, OFFLINE_MAX_SEC, OFFLINE_MIN_SEC, SMART_LEVEL, sellValue, josa, upkeepShare, CODEX_REWARD, CODEX_SELL_BONUS, nice,
 } from './data.js';
 import { sfx } from './audio.js';
 import { playMusic, playJingle } from './music.js';
 import { workerIcon, cropIcon } from './sprites.js';
+import { CODEX } from './codex.js';
 import { uiScale, tapWord } from './device.js';
 
 const DRAG_PX = 9; // a finger moving less than this is a tap
@@ -54,7 +55,9 @@ export class FarmScreen {
     this.ui.level.dataset.act = 'levelUp';
     this.ui.menu = el('button', 'btn btn-round btn-menu', '⚙️');
     this.ui.menu.dataset.act = 'menu';
-    top.append(this.ui.money, this.ui.name, this.ui.level, this.ui.menu);
+    this.ui.codex = el('button', 'btn btn-codex', '📖 도감<span class="badge hidden"></span>');
+    this.ui.codex.dataset.act = 'codex';
+    top.append(this.ui.money, this.ui.name, this.ui.level, this.ui.codex, this.ui.menu);
     this.ui.feats = el('div', 'hud-feats');
     this.ui.featBtns = {};
     for (const k of FEATURE_KEYS) {
@@ -154,7 +157,7 @@ export class FarmScreen {
       case 'water': if (byHand) sfx.water(); this.done('water'); break;
       case 'merge': sfx.merge(e.step); if (byHand) this.done('merge'); break;
       case 'harvest': sfx.harvest(); if (byHand) this.done('harvest'); break;
-      case 'goldMade': sfx.gold(); playJingle('gold'); this.toast(`✨ ${josa(CROPS[CROPS.length - 1].name, '이', '가')} 나왔어요! 두 번 톡톡 눌러서 팔아요 (${fmt(sellValue(CROPS.length - 1, this.farm.level))})`); break;
+      case 'goldMade': sfx.gold(); playJingle('gold'); this.toast(`✨ ${josa(CROPS[CROPS.length - 1].name, '이', '가')} 나왔어요! 두 번 톡톡 눌러서 팔아요 (${fmt(this.farm.value(CROPS.length - 1))})`); break;
       case 'locked': sfx.locked(); this.toast(`🔒 ${josa(CROPS[e.next].name, '은', '는')} 농장 레벨 ${CROPS[e.next].unlock}에서 만들 수 있어요`); break;
       case 'noMoney': if (e.by === 'hand' || e.by === undefined) { sfx.denied(); this.toast(`돈이 모자라요 (${fmt(e.need)}원 필요해요)`); } break;
       case 'levelUp': this.onLevelUp(e.level); break;
@@ -163,6 +166,8 @@ export class FarmScreen {
       case 'workerUp': sfx.workerUp(); this.done('workerMerge'); break;
       case 'workerMax': sfx.denied(); this.toast(`일꾼은 지금 레벨 ${maxWorkerLevel(this.farm.level)}까지 키울 수 있어요`); break;
       case 'full': sfx.denied(); this.toast(`일꾼은 ${maxWorkers(this.farm.level)}명까지 둘 수 있어요. 같은 일꾼끼리 합쳐 보세요!`); break;
+      case 'codexRead': this.done('codex'); sfx.coins(); this.toast(`📖 ${CROPS[e.step].name} 공부 완료! 💰 ${fmt(e.reward)} 받았어요`); this.hudKey = ''; break;
+      case 'codexDone': sfx.levelUp(); playJingle('gold'); break;
       case 'gift': this.toast(`🎁 씨앗 살 돈을 선물로 받았어요 (${fmt(e.value)}원)`); break;
       default:
     }
@@ -311,7 +316,7 @@ export class FarmScreen {
     sfx.select();
     if (!this.shown.tapCrop) {
       this.shown.tapCrop = true;
-      this.toast(`${CROPS[c.s].name}: 두 번 톡톡 누르면 ${fmt(sellValue(c.s, f.level))}원에 팔아요`);
+      this.toast(`${CROPS[c.s].name}: 두 번 톡톡 누르면 ${fmt(f.value(c.s))}원에 팔아요`);
     }
   }
 
@@ -341,6 +346,9 @@ export class FarmScreen {
     if (a === 'levelUp') {
       if (f.save.money < levelCost(f.level)) { sfx.denied(); this.toast(`레벨업에 ${fmt(levelCost(f.level))}원이 필요해요. 채소를 합쳐서 팔아요!`); return; }
       f.levelUp();
+    } else if (a === 'codex') {
+      sfx.select();
+      this.openCodex();
     } else if (a === 'menu') {
       sfx.select();
       this.openMenu();
@@ -364,7 +372,7 @@ export class FarmScreen {
   refreshHud(force = false) {
     const f = this.farm, s = f.save, u = this.ui;
     const cost = levelCost(f.level);
-    const key = `${Math.floor(s.money)}|${f.level}|${s.workers.length}`;
+    const key = `${Math.floor(s.money)}|${f.level}|${s.workers.length}|${s.codex.read.length}`;
     if (force || key !== this.hudKey) {
       this.hudKey = key;
       u.money.innerHTML = `💰 <b>${fmt(s.money)}</b>`;
@@ -382,6 +390,11 @@ export class FarmScreen {
         u.featBtns[k].classList.toggle('hidden', !on);
       }
       u.feats.classList.toggle('hidden', !feats);
+      const unread = f.codexUnread().length;
+      const badge = u.codex.querySelector('.badge');
+      badge.textContent = unread;
+      badge.classList.toggle('hidden', !unread);
+      u.codex.classList.toggle('ready', unread > 0);
       this.refreshHint();
       if (this.modal?.kind === 'shop') this.fillShop();
     }
@@ -409,6 +422,7 @@ export class FarmScreen {
     else if (!h.harvest) msg = `채소를 두 번 ${t}${t}! 팔아서 돈을 벌어요 💰`;
     else if (!h.level && f.level === 1) msg = '돈이 모이면 위의 ⬆️ 레벨업을 눌러요!';
     else if (!h.worker && f.workerUnlocked('planter')) msg = '오른쪽 아래 일꾼 버튼에서 일꾼을 살 수 있어요!';
+    else if (!h.codex && f.codexUnread().length && f.level >= 2) msg = '위의 📖 도감을 눌러 채소 공부를 해 봐요! 퀴즈를 맞히면 돈을 받아요';
     else if (!h.workerMerge && this.hasWorkerPair()) msg = '같은 일꾼끼리 끌어다 겹치면 일꾼이 레벨업해요!';
     if (msg !== this.hintMsg) {
       this.hintMsg = msg;
@@ -461,6 +475,24 @@ export class FarmScreen {
   modalAct(a, b) {
     const f = this.farm, g = this.game;
     if (a === 'close') { sfx.select(); this.closeModal(); return; }
+    if (a === 'codexList') { sfx.select(); this.openCodex(); return; }
+    if (a.startsWith('page:')) {
+      const k = +a.slice(5);
+      if (f.codexOpen(k)) { sfx.select(); this.openPage(k); } else { sfx.denied(); this.toast(`농장 레벨 ${CROPS[k].unlock}이 되면 열려요`); }
+      return;
+    }
+    if (a.startsWith('quiz:')) {
+      const [k, c] = a.slice(5).split(',').map(Number);
+      const r = f.answerCodex(k, c, CODEX[k].quiz.answer);
+      const box = this.modal.card.querySelector('.quiz-result');
+      for (const q of this.modal.card.querySelectorAll('.quiz-choice')) q.classList.toggle('picked', q === b);
+      if (r === 'wrong') { sfx.denied(); box.innerHTML = '🤔 아쉬워요! 위의 글을 다시 읽고 골라 봐요.'; b.classList.add('wrong'); return; }
+      b.classList.add('right');
+      if (r === 'read') box.innerHTML = `🎉 정답이에요! 💰 <b>${fmt(this.lastCodexReward())}</b> 받았어요${f.codexDone() ? '<br>🏅 도감을 다 읽었어요! 이제 모든 채소를 <b>' + Math.round(CODEX_SELL_BONUS * 100) + '%</b> 더 비싸게 팔아요' : ''}`;
+      else box.innerHTML = '🎉 정답이에요! (보상은 처음 한 번만 받아요)';
+      sfx.confirm();
+      return;
+    }
     if (a.startsWith('hire:')) {
       const w = f.hire(a.slice(5));
       if (w) this.fillShop();
@@ -478,6 +510,11 @@ export class FarmScreen {
     this.done('level');
     this.layout();
     if (level === SMART_LEVEL) playMusic('smart');
+    if (this.modal && this.modal.kind !== 'level') {
+      // reading the 도감 or shopping: don't pull the page away, just say it
+      this.toast(`🎉 농장 레벨 ${level}! ${unlocksAt(level)[0]}`);
+      return;
+    }
     const items = unlocksAt(level);
     const tier = tierOf(level);
     const card = this.openModal('level', `
@@ -498,7 +535,7 @@ export class FarmScreen {
 
   fillShop() {
     const f = this.farm, card = this.modal.card;
-    card.querySelector('.sub').innerHTML = `일꾼 <b>${f.save.workers.length} / ${maxWorkers(f.level)}</b>명 · 새 일꾼은 <b>Lv ${shopWorkerLevel(f.level)}</b> · 같은 일꾼끼리 끌어다 겹치면 레벨업 (최대 Lv ${maxWorkerLevel(f.level)})`;
+    card.querySelector('.sub').innerHTML = `🍚 일꾼들은 밥으로 수확한 채소의 <b>${Math.round(upkeepShare(f.save.workers.length) * 100)}%</b>를 먹어요 (한 명에 ${Math.round(upkeepShare(1) * 100)}%)<br>일꾼 <b>${f.save.workers.length} / ${maxWorkers(f.level)}</b>명 · 새 일꾼은 <b>Lv ${shopWorkerLevel(f.level)}</b> · 같은 일꾼끼리 끌어다 겹치면 레벨업 (최대 Lv ${maxWorkerLevel(f.level)})`;
     const list = card.querySelector('.shop-list');
     list.innerHTML = '';
     for (const k of WORKER_KEYS) {
@@ -533,6 +570,55 @@ export class FarmScreen {
         <button class="btn" data-m="help">❓ 하는 방법</button>
         <button class="btn" data-m="title">🏠 처음 화면으로</button>
       </div>`, { pause: true });
+  }
+
+  lastCodexReward() { return this.codexReward ?? 0; }
+
+  // 도감: a card for every crop; locked ones show only a shadow and the level that opens them.
+  openCodex() {
+    const f = this.farm;
+    const read = f.save.codex.read.length;
+    const card = this.openModal('codex', `
+      <h2>📖 채소 도감</h2>
+      <p class="sub">${read} / ${CROPS.length} 공부했어요 · 퀴즈를 맞히면 💰 보상 · 다 읽으면 🏅 파는 값 +${Math.round(CODEX_SELL_BONUS * 100)}%</p>
+      <div class="codex-grid"></div>
+      <button class="btn btn-main" data-m="close">닫기</button>`);
+    const grid = card.querySelector('.codex-grid');
+    CROPS.forEach((c, k) => {
+      const open = f.codexOpen(k), done = f.codexRead(k);
+      const b = el('button', `codex-card ${open ? '' : 'locked'} ${done ? 'done' : ''}`);
+      b.dataset.m = `page:${k}`;
+      const pic = cropIcon(k, 64);
+      if (!open) pic.classList.add('shadow');
+      b.append(pic, el('span', 'cn', open ? c.name : '???'), el('small', '', open ? (done ? '✅ 읽음' : '✨ 새 글') : `🔒 Lv ${c.unlock}`));
+      grid.append(b);
+    });
+  }
+
+  openPage(k) {
+    const f = this.farm, P = CODEX[k], c = CROPS[k];
+    const done = f.codexRead(k);
+    const card = this.openModal('page', `
+      <div class="page-head"></div>
+      <div class="page-body">
+        <table class="page-facts">
+          <tr><th>식물 가족</th><td>${P.family}</td></tr>
+          <tr><th>고향</th><td>${P.origin}</td></tr>
+          <tr><th>먹는 부분</th><td>${P.part}</td></tr>
+        </table>
+        ${P.sections.map(([t, x]) => `<h3>${t}</h3><p>${x}</p>`).join('')}
+        <div class="page-fact">💡 <b>신기한 사실</b><br>${P.fact}</div>
+        <div class="quiz">
+          <h3>🧪 퀴즈 ${done ? '<small>(✅ 이미 맞혔어요)</small>' : `<small>(맞히면 💰 ${fmt(nice(levelCost(f.level) * CODEX_REWARD))})</small>`}</h3>
+          <p>${P.quiz.q}</p>
+          <div class="quiz-choices">${P.quiz.choices.map((q, i) => `<button class="btn quiz-choice" data-m="quiz:${k},${i}">${q}</button>`).join('')}</div>
+          <p class="quiz-result"></p>
+        </div>
+      </div>
+      <div class="page-btns"><button class="btn" data-m="codexList">◀ 도감</button><button class="btn btn-main" data-m="close">닫기</button></div>`);
+    this.codexReward = nice(levelCost(f.level) * CODEX_REWARD);
+    const head = card.querySelector('.page-head');
+    head.append(cropIcon(k, 96), el('div', '', `<h2>${c.name}</h2><span class="sub">${k + 1}번째 채소 · 파는 값 ${fmt(f.value(k))}${done ? '' : ' · 끝까지 읽고 아래 퀴즈를 풀어요 👇'}</span>`));
   }
 
   openHelp() {

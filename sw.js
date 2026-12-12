@@ -1,7 +1,7 @@
 // Offline support. Online: always ask the server first, so a new version shows up on the
 // very next launch. Offline (or a server slower than 4s): use the cached copy.
 
-const CACHE = 'infarm-1.0.1'; // keep in sync with VERSION in js/data.js
+const CACHE = 'infarm-1.0.2'; // keep in sync with VERSION in js/data.js
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './css/style.css',
   './js/main.js',
   './js/data.js',
+  './js/codex.js',
   './js/farm.js',
   './js/save.js',
   './js/sprites.js',

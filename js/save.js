@@ -23,8 +23,9 @@ export function defaultSave() {
     workers: [], // { id, t: type, lv, x, y } — x, y in cells
     nextId: 1,
     seed: Math.floor(Math.random() * 1e9) + 1,
-    stats: { planted: 0, harvests: 0, merges: 0, golds: 0, earned: 0, playSec: 0 },
+    stats: { planted: 0, harvests: 0, merges: 0, golds: 0, earned: 0, food: 0, playSec: 0 },
     rate: 0, // recent money per second while playing (for 꺼 둔 동안)
+    codex: { read: [] }, // 도감 pages whose quiz was answered (crop steps)
     hints: {}, // first-time tips already shown
     created: Date.now(),
     lastSeen: Date.now(), // for 꺼 둔 동안 rewards
@@ -67,6 +68,8 @@ export function sanitize(raw) {
   s.seed = int(raw.seed, 1, 1e9, d.seed);
   s.stats = Object.fromEntries(Object.keys(d.stats).map(k => [k, num(raw.stats?.[k], 0, 1e300, 0)]));
   s.rate = num(raw.rate, 0, 1e300, 0);
+  const read = Array.isArray(raw.codex?.read) ? raw.codex.read : [];
+  s.codex = { read: [...new Set(read.filter(k => Number.isInteger(k) && k >= 0 && k < CROPS.length))] };
   s.hints = raw.hints && typeof raw.hints === 'object' ? { ...raw.hints } : {};
   s.created = num(raw.created, 0, 1e15, Date.now());
   s.lastSeen = num(raw.lastSeen, 0, 1e15, Date.now());

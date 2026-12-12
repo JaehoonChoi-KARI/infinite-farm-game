@@ -3,16 +3,17 @@
 // pinch and wheel zoom, level up, the worker shop, merging workers, the menu, "welcome
 // back"), then prints a JSON report into <pre id="test-out">.
 // ?shot=<scene> freezes a scene for a screenshot: title, slots, early, farm, shop, level,
-// back, gold, smart, help.  &lv=N picks the farm level for farm scenes.
+// back, gold, smart, help, codex, page (&crop=N).  &lv=N picks the farm level for farm scenes.
 
 import {
   CROPS, GOLD_STEP, maxStep, levelCost, landSize, LAND_MAX, fmt, WORKERS, WORKER_KEYS, SEED_COST, GROW_SEC,
-  WATER_SPEED, sellValue, OFFLINE_MAX_SEC, OFFLINE_RATE, FEATURES, VERSION, TIERS, unlocksAt, maxWorkers,
+  WATER_SPEED, sellValue, upkeepShare, UPKEEP_MAX, CODEX_REWARD, CODEX_SELL_BONUS, nice, OFFLINE_MAX_SEC, OFFLINE_RATE, FEATURES, VERSION, TIERS, unlocksAt, maxWorkers,
 } from './data.js';
 import { Farm } from './farm.js';
 import { defaultSave, sanitize, writeSlot, loadSlot, deleteSlot } from './save.js';
 import { runBot } from './bot.js';
 import { CELL } from './render.js';
+import { CODEX } from './codex.js';
 import { MUSIC_TRACKS, JINGLE_NAMES, playMusic, playJingle, musicNow, stopMusic } from './music.js';
 import { unlockAudio, audioState } from './audio.js';
 
@@ -146,6 +147,26 @@ function ruleChecks(r) {
   f.save.rate = 1000;
   o = f.runOffline(20 * 3600);
   check(r, 'offline capped', o.earned === Math.floor(1000 * OFFLINE_MAX_SEC * OFFLINE_RATE), String(o.earned));
+
+  // 일꾼 밥값: each worker eats a share of every harvest, up to a cap
+  f = newFarm(20, 0);
+  f.save.cells[0] = { s: 5 };
+  f.addWorker('planter', 1); f.addWorker('waterer', 1);
+  f.paused = true; // workers stand still: only the hand harvests
+  const full = sellValue(5, 20), food = Math.floor(full * upkeepShare(2));
+  check(r, 'workers eat a share', f.harvest(0) === full - food && f.save.money === full - food && f.save.stats.food === food && food > 0, `${full} ${food}`);
+  check(r, 'upkeep has a cap', upkeepShare(1000) === UPKEEP_MAX && upkeepShare(0) === 0);
+
+  // 도감: opens with the crop, a right answer pays once, all pages read = sell bonus
+  f = newFarm(1, 0);
+  check(r, 'codex has every crop', CODEX.length === CROPS.length && CODEX.every(p => p.quiz.choices[p.quiz.answer] && p.sections.length >= 3));
+  check(r, 'codex locked until unlocked', !f.codexOpen(2) && f.answerCodex(2, CODEX[2].quiz.answer, CODEX[2].quiz.answer) === 'locked' && f.codexUnread().join() === '0,1');
+  check(r, 'codex wrong answer', f.answerCodex(0, 1, CODEX[0].quiz.answer) === 'wrong' && f.save.money === 0);
+  check(r, 'codex reward', f.answerCodex(0, 0, 0) === 'read' && f.save.money === nice(levelCost(1) * CODEX_REWARD));
+  check(r, 'codex pays once', f.answerCodex(0, 0, 0) === 'again' && f.save.money === nice(levelCost(1) * CODEX_REWARD));
+  f = newFarm(50, 0);
+  for (let k = 0; k < CROPS.length; k++) f.answerCodex(k, CODEX[k].quiz.answer, CODEX[k].quiz.answer);
+  check(r, 'codex complete: sells dearer', f.codexDone() && f.value(3) === sellValue(3, 50, CODEX_SELL_BONUS) && f.value(3) > sellValue(3, 50));
 
   // never stuck: broke with empty land gets seed money
   f = newFarm(1, 0);
@@ -300,6 +321,22 @@ async function uiFlow(r, game) {
   f.save.cells.fill(null);
   click($('[data-act="feat:plantAll"]'));
   step('모두 심기 button', f.save.cells.every(x => x) && $('[data-act="feat:plantAll"]').classList.contains('cooling') === false || f.save.cells.every(x => x));
+  // 도감: open, a locked card, a page, a wrong then a right answer
+  click($('[data-act="codex"]'));
+  await wait(30);
+  step('codex opens', $$('.codex-card').length === CROPS.length && $$('.codex-card.locked').length === CROPS.filter(c => c.unlock > f.level).length);
+  const mBefore = f.save.money;
+  click($('[data-m="page:3"]'));
+  await wait(30);
+  step('codex page', !!$('.modal-page') && $('.page-body').textContent.includes('옥수수 수염'));
+  const wrong = CODEX[3].quiz.answer === 0 ? 1 : 0;
+  click($(`[data-m="quiz:3,${wrong}"]`));
+  step('quiz wrong', $('.quiz-result').textContent.includes('다시') && !f.codexRead(3));
+  click($(`[data-m="quiz:3,${CODEX[3].quiz.answer}"]`));
+  step('quiz right pays', f.codexRead(3) && f.save.money > mBefore && $('.quiz-result').textContent.includes('정답'));
+  click($('[data-m="codexList"]'));
+  step('codex shows read', $('[data-m="page:3"]').classList.contains('done'));
+  fs.closeModal();
   // menu: sound, help, back to title
   click($('[data-act="menu"]'));
   await wait(30);
@@ -365,6 +402,8 @@ async function shot(game, params) {
   if (scene === 'shop') fs.openShop();
   if (scene === 'level') { fs.farm.save.money += levelCost(fs.farm.level); fs.farm.levelUp(); }
   if (scene === 'help') fs.openHelp();
+  if (scene === 'codex') { fs.farm.save.codex.read = [0, 1, 2]; fs.openCodex(); }
+  if (scene === 'page') fs.openPage(+(params.get('crop') || 3));
   if (scene === 'zoom') fs.cam.zoomAt(game.view.w / 2, game.view.h / 2, 2.2, fs.farm.cols, fs.farm.rows);
 }
 

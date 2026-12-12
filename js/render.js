@@ -99,6 +99,8 @@ export class Renderer {
       case 'harvest': {
         const [x, y] = at(e.i);
         this.fx.push({ kind: 'text', x, y, t: 0, life: 1.2, text: `+${fmt(e.value)}`, color: e.step === CROPS.length - 1 ? '#ffb800' : '#ffffff', big: e.step >= 8 });
+        // the workers' share, smaller and below: 🍚 for farmers, 🔋 when only robots work
+        if (e.food > 0) this.fx.push({ kind: 'text', x, y: y + CELL * 0.45, t: 0, life: 1.2, text: `${this.farm.save.workers.every(w => w.t === 'robot') ? '🔋' : '🍚'}-${fmt(e.food)}`, color: '#ffe1a8', small: true });
         this.burst(x, y, '#ffd84d', 6);
         break;
       }
@@ -278,7 +280,7 @@ export class Renderer {
         for (let d = 0; d < 4; d++) { ctx.beginPath(); ctx.arc(e.x + (d - 1.5) * CELL * 0.14, e.y - CELL * 0.35 + k * CELL * 0.35 + (d % 2) * 6, CELL * 0.04, 0, Math.PI * 2); ctx.fill(); }
       } else if (e.kind === 'text' || e.kind === 'lock') {
         // text stays a readable size whatever the zoom
-        const fs = (e.big ? 26 : 20) / z;
+        const fs = (e.big ? 26 : e.small ? 15 : 20) / z;
         ctx.font = `900 ${fs}px ui-rounded, "Arial Rounded MT Bold", "Apple SD Gothic Neo", system-ui, sans-serif`;
         ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
         const y = e.y - k * CELL * 0.8;
