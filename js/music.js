@@ -1,9 +1,11 @@
-// Background music, synthesized on the fly. All tunes are original melodies written for
-// this game on the major pentatonic scale (no recordings, no borrowed songs).
+// Background music, synthesized on the fly: a sunny country farm sound. Whistling, ukulele
+// strums, marimba, an oom-pah tuba, woodblock and shaker, on the ordinary major scale with a
+// little swing. All tunes are original melodies written for this game (no recordings, no
+// borrowed songs).
 //
-// Notation: one token per step (an eighth note). 'C5' plays a note, '-' holds the
-// previous note one more step, '.' is a rest. Drum lines: K kick, T taiko, S rim/snare,
-// h hi-hat, '.' nothing.
+// Notation: one token per step (an eighth note). 'C5' plays a note, 'C4+E4+G4' a chord
+// (strummed), '-' holds the previous note one more step, '.' is a rest. Drum lines:
+// k soft kick, c clap, s shaker, b woodblock, '.' nothing.
 
 import { audioCtx, onAudioReady } from './audio.js';
 
@@ -17,12 +19,16 @@ const freq = m => 440 * 2 ** ((m - 69) / 12);
 function parse(str) {
   const toks = str.replace(/\|/g, ' ').trim().split(/\s+/);
   const events = [];
+  let held = [];
   toks.forEach((t, i) => {
-    if (t === '-') { if (events.length && events[events.length - 1].end === i) events[events.length - 1].end = i + 1; return; }
-    const m = midi(t);
-    if (m !== null) events.push({ step: i, m, end: i + 1 });
+    if (t === '-') { for (const e of held) if (e.end === i) e.end = i + 1; return; }
+    held = [];
+    t.split('+').forEach((n, k) => {
+      const m = midi(n);
+      if (m !== null) { const e = { step: i, m, end: i + 1, k }; events.push(e); held.push(e); }
+    });
   });
-  return { len: toks.length, events: events.map(e => ({ step: e.step, m: e.m, len: e.end - e.step })) };
+  return { len: toks.length, events: events.map(e => ({ step: e.step, m: e.m, len: e.end - e.step, k: e.k })) };
 }
 
 function drums(str) {
@@ -30,66 +36,86 @@ function drums(str) {
   return { len: toks.length, events: toks.map((c, i) => ({ step: i, d: c })).filter(e => e.d !== '.') };
 }
 
-// Arpeggio bars from a list of roots: r, fifth, octave, fifth (twice per bar).
-function arp(roots, pattern = [0, 7, 12, 7, 0, 7, 12, 7]) {
-  const out = [];
-  for (const r of roots) {
-    const base = midi(r);
-    for (const k of pattern) out.push(k === null ? '.' : nameOf(base + k));
-  }
-  return out.join(' ');
-}
-function bassLine(roots, pattern) {
-  const out = [];
-  for (const r of roots) {
-    const base = midi(r);
-    for (const k of pattern) out.push(k === null ? '.' : k === '-' ? '-' : nameOf(base + k));
-  }
-  return out.join(' ');
-}
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const nameOf = m => `${NAMES[m % 12]}${Math.floor(m / 12) - 1}`;
 
+// Chords for the ukulele, in a comfortable middle range.
+const CHORDS = {
+  C: 'C4+E4+G4', F: 'F4+A4+C5', G: 'G4+B4+D5', Am: 'A4+C5+E5', Dm: 'D4+F4+A4', Em: 'E4+G4+B4', G7: 'G4+B4+F5',
+};
+const ROOT = { C: 'C3', F: 'F2', G: 'G2', Am: 'A2', Dm: 'D3', Em: 'E3', G7: 'G2' };
+
+// One bar per chord: 'x' strums the chord, '-' lets it ring, '.' rests.
+function strums(chords, pattern) {
+  return chords.map(ch => pattern.split('').map(p => (p === 'x' ? CHORDS[ch] : p)).join(' ')).join(' ');
+}
+// Oom-pah: R the root, 5 the fifth below the next octave, '.' rest, '-' hold.
+function oompah(chords, pattern) {
+  return chords.map(ch => {
+    const r = midi(ROOT[ch]);
+    return pattern.split('').map(p => (p === 'R' ? nameOf(r) : p === '5' ? nameOf(r + 7) : p === 'O' ? nameOf(r + 12) : p)).join(' ');
+  }).join(' ');
+}
+
+const TITLE_CH = ['C', 'F', 'G', 'C', 'C', 'F', 'G7', 'C'];
+const FARM_CH = ['C', 'Am', 'F', 'G', 'C', 'F', 'G', 'C', 'F', 'C', 'G', 'C', 'Am', 'F', 'G', 'C'];
+const SMART_CH = ['C', 'G', 'Am', 'F', 'C', 'G', 'F', 'G'];
+
 const TRACKS = {
-  // title: a sunny morning on the farm, flute over a bouncing zither
+  // title: a farmer whistling on a sunny morning
   title: {
-    bpm: 92,
+    bpm: 104,
+    swing: 0.14,
     voices: [
-      { inst: 'flute', vol: 0.5, ...parse(`
-        C5 - E5 G5 A5 - G5 - | E5 - D5 C5 D5 - - . | E5 - G5 A5 C6 - A5 G5 | A5 - - - - - . . |
-        G5 - A5 G5 E5 - C5 - | D5 - E5 G5 E5 - D5 - | C5 - D5 E5 G5 - E5 D5 | C5 - - - - - . .`) },
-      { inst: 'pluck', vol: 0.26, ...parse(arp(['C3', 'G2', 'A2', 'F2', 'C3', 'G2', 'F2', 'C3'])) },
+      { inst: 'whistle', vol: 0.42, ...parse(`
+        G4 - C5 - E5 - D5 C5 | A4 - C5 - F5 - E5 D5 | B4 - D5 - G5 - F5 E5 | E5 - - - C5 - . . |
+        G5 - E5 - C5 - E5 G5 | A5 - F5 - C5 - A4 C5 | B4 - D5 F5 E5 - D5 - | C5 - - - - - . .`) },
+      { inst: 'uke', vol: 0.2, ...parse(strums(TITLE_CH, '.x.x.x.x')) },
+      { inst: 'tuba', vol: 0.4, ...parse(oompah(TITLE_CH, 'R...5...')) },
+      { inst: 'drum', vol: 0.2, ...drums('k.s.k.s.'.repeat(8)) },
     ],
   },
-  // the farm: light, steady and not tiring to hear for fifteen minutes
+  // the farm: marimba over ukulele and tuba, light enough to hear for fifteen minutes
   farm: {
-    bpm: 100,
+    bpm: 112,
+    swing: 0.16,
     voices: [
-      { inst: 'pluck', vol: 0.45, ...parse(`
-        E5 . G5 . A5 G5 E5 . | D5 . E5 G5 E5 - - . | C5 . D5 E5 G5 . A5 . | G5 - E5 - D5 - - . |
-        E5 . G5 A5 C6 . A5 . | G5 . E5 D5 E5 - - . | D5 . E5 G5 A5 G5 E5 D5 | C5 - - - . . . . |
-        A4 . C5 . D5 C5 A4 . | G4 . A4 C5 D5 - - . | E5 . D5 C5 D5 . E5 . | G5 - - - . . . . |
-        A5 . G5 E5 G5 . E5 D5 | C5 . D5 E5 D5 - - . | E5 . G5 E5 D5 . C5 D5 | C5 - - - . . . .`) },
-      { inst: 'bass', vol: 0.38, ...parse(bassLine(['C3', 'G2', 'A2', 'G2', 'C3', 'E2', 'F2', 'C3', 'A2', 'E2', 'F2', 'G2', 'F2', 'C3', 'G2', 'C3'], [0, '-', null, 7, 0, '-', null, 7])) },
-      { inst: 'drum', vol: 0.2, ...drums('K.h.S.h.'.repeat(16)) },
+      { inst: 'marimba', vol: 0.5, ...parse(`
+        E5 . G5 . C6 . G5 E5 | A4 . C5 . E5 - D5 C5 | F5 . A5 . F5 E5 D5 C5 | D5 - - . G4 . B4 D5 |
+        E5 . G5 . C6 . B5 A5 | A5 . F5 . C5 D5 E5 F5 | G5 . F5 E5 D5 . B4 . | C5 - - - . . . . |
+        A4 . C5 . F5 . A5 . | G5 . E5 . C5 . E5 G5 | B4 . D5 . G5 F5 E5 D5 | E5 - C5 - G4 - . . |
+        C5 . E5 . A5 . G5 E5 | F5 . E5 D5 C5 . A4 C5 | D5 . G5 . F5 . D5 B4 | C5 - - - . . . .`) },
+      { inst: 'uke', vol: 0.16, ...parse(strums(FARM_CH, '..x...x.')) },
+      { inst: 'tuba', vol: 0.36, ...parse(oompah(FARM_CH, 'R...5...')) },
+      { inst: 'drum', vol: 0.18, ...drums('k.bsk.bs'.repeat(16)) },
     ],
   },
-  // 스마트팜: a little brighter and quicker once the farm runs itself
+  // 스마트팜: brighter and quicker once the farm runs itself, with a glockenspiel
   smart: {
-    bpm: 112,
+    bpm: 122,
+    swing: 0.08,
     voices: [
-      { inst: 'lead', vol: 0.4, ...parse(`
-        C5 E5 G5 . E5 G5 A5 . | G5 E5 D5 . C5 D5 E5 . | A4 C5 D5 . C5 D5 E5 . | D5 - - - . . . . |
-        C5 E5 G5 . A5 G5 C6 . | A5 G5 E5 . D5 E5 G5 . | E5 D5 C5 . D5 E5 D5 . | C5 - - - . . . .`) },
-      { inst: 'pluck', vol: 0.24, ...parse(arp(['C3', 'G2', 'A2', 'G2', 'C3', 'F2', 'G2', 'C3'])) },
-      { inst: 'drum', vol: 0.22, ...drums('K.hhS.hh'.repeat(8)) },
+      { inst: 'bell', vol: 0.3, ...parse(`
+        C5 E5 G5 E5 C6 . G5 . | B4 D5 G5 D5 B5 . G5 . | A4 C5 E5 C5 A5 . E5 . | F5 . E5 . D5 . C5 . |
+        E5 G5 C6 G5 E6 . D6 C6 | D6 . B5 . G5 . D5 . | C6 . A5 . F5 . A5 C6 | B5 - D6 - C6 - - .`) },
+      { inst: 'marimba', vol: 0.26, ...parse(strums(SMART_CH, 'x.x.x.x.')) },
+      { inst: 'tuba', vol: 0.34, ...parse(oompah(SMART_CH, 'R.O.R.O.')) },
+      { inst: 'drum', vol: 0.22, ...drums('k.s.c.s.'.repeat(8)) },
     ],
   },
 };
 
 const JINGLES = {
-  levelUp: { bpm: 160, voices: [{ inst: 'lead', vol: 0.45, ...parse('C5 E5 G5 C6 - . G5 - C6 - - - - - . .') }, { inst: 'pluck', vol: 0.3, ...parse('C4 . G4 . C5 . E4 . G4 - - - - - . .') }] },
-  gold: { bpm: 150, voices: [{ inst: 'flute', vol: 0.5, ...parse('G5 A5 C6 E6 - . D6 C6 D6 E6 - G6 - - - - - - . .') }, { inst: 'pluck', vol: 0.32, ...parse('C4 E4 G4 C5 - . G4 E4 G4 C5 - E5 - - - - - - . .') }] },
+  levelUp: { bpm: 150, voices: [
+    { inst: 'marimba', vol: 0.5, ...parse('C5 E5 G5 C6 - . G5 - C6 - - - - - . .') },
+    { inst: 'uke', vol: 0.25, ...parse('. . . . . . . . C4+E4+G4 - - - - - . .') },
+    { inst: 'whistle', vol: 0.3, ...parse('. . . . . . . . E6 - - - - - . .') },
+  ] },
+  gold: { bpm: 150, voices: [
+    { inst: 'bell', vol: 0.45, ...parse('C6 E6 G6 C7 - . G6 C7 E7 - - - - - - - . .') },
+    { inst: 'marimba', vol: 0.35, ...parse('C5 . G5 . C6 . E5 G5 C6 - - - - - - - . .') },
+    { inst: 'drum', vol: 0.25, ...drums('s.s.s.s.c.........') },
+  ] },
 };
 
 // ---- player --------------------------------------------------------------------------
@@ -100,6 +126,7 @@ let cur = null; // { name, gain, t0, step, spb, track }
 let timer = null;
 let noiseBuf = null;
 const LOOKAHEAD = 0.25;
+const STRUM_SEC = 0.014; // the notes of a strummed chord come this far apart
 
 export function setMusicEnabled(on) {
   enabled = on;
@@ -135,7 +162,13 @@ export function playJingle(name) {
   g.connect(ctx.destination);
   const spb = 60 / j.bpm / 2;
   const t0 = ctx.currentTime + 0.05;
-  for (const v of j.voices) for (const e of v.events) note(ctx, g, v.inst, e.m, t0 + e.step * spb, e.len * spb, v.vol);
+  for (const v of j.voices) {
+    for (const e of v.events) {
+      const t = t0 + e.step * spb;
+      if (v.inst === 'drum') drum(ctx, g, e.d, t, v.vol);
+      else note(ctx, g, v.inst, e.m, t + (e.k || 0) * STRUM_SEC, e.len * spb, v.vol);
+    }
+  }
 }
 
 // Called when the audio context becomes available (first touch) or the app comes back.
@@ -181,96 +214,115 @@ function tick() {
   const now = ctx.currentTime;
   if (cur.t0 + cur.step * cur.spb < now - 0.5) cur.step = Math.ceil((now - cur.t0) / cur.spb);
   while (cur.t0 + cur.step * cur.spb < now + LOOKAHEAD) {
-    const t = cur.t0 + cur.step * cur.spb;
+    // swing: every second eighth comes a little late, for a bouncy country feel
+    const t = cur.t0 + cur.step * cur.spb + (cur.step % 2 ? (cur.track.swing || 0) * cur.spb : 0);
     for (const v of cur.track.voices) {
       const s = cur.step % v.len;
       for (const e of v.events) {
         if (e.step !== s) continue;
         if (v.inst === 'drum') drum(ctx, cur.gain, e.d, t, v.vol);
-        else note(ctx, cur.gain, v.inst, e.m, t, e.len * cur.spb, v.vol);
+        else note(ctx, cur.gain, v.inst, e.m, t + (e.k || 0) * STRUM_SEC, e.len * cur.spb, v.vol);
       }
     }
     cur.step++;
   }
 }
 
+// The instruments.
 function note(ctx, out, inst, m, t, dur, vol) {
   const f = freq(m);
   const g = ctx.createGain();
   g.connect(out);
-  if (inst === 'pluck') {
-    // zither-like: bright attack, quick fade
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator();
-    o1.type = 'triangle'; o2.type = 'square';
-    o1.frequency.value = f; o2.frequency.value = f * 2;
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.12;
+  const osc = (type, fr) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = fr; return o; };
+  if (inst === 'uke') {
+    // ukulele: a bright nylon pluck that closes quickly
+    const o1 = osc('sawtooth', f), o2 = osc('triangle', f * 2);
     const lp = ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(f * 8, t);
-    lp.frequency.exponentialRampToValueAtTime(f * 2, t + 0.4);
+    lp.frequency.setValueAtTime(f * 7, t);
+    lp.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.18);
+    const g2 = ctx.createGain(); g2.gain.value = 0.3;
     o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g);
-    const end = t + Math.max(0.35, dur + 0.25);
-    g.gain.setValueAtTime(vol, t);
+    const end = t + Math.min(0.6, Math.max(0.3, dur + 0.15));
+    g.gain.setValueAtTime(vol * 0.6, t);
     g.gain.exponentialRampToValueAtTime(0.001, end);
     o1.start(t); o2.start(t); o1.stop(end); o2.stop(end);
-  } else if (inst === 'flute' || inst === 'lead') {
-    // flute: soft sine with vibrato; lead: a brighter reed
-    const o = ctx.createOscillator();
-    o.type = inst === 'flute' ? 'sine' : 'square';
-    o.frequency.value = f;
-    const lfo = ctx.createOscillator(), lg = ctx.createGain();
-    lfo.frequency.value = 5.5;
-    lg.gain.value = f * 0.008;
-    lfo.connect(lg); lg.connect(o.frequency);
-    let src = o;
-    if (inst === 'lead') {
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.value = f * 3;
-      o.connect(lp);
-      src = lp;
-    }
-    src.connect(g);
-    const a = inst === 'flute' ? 0.06 : 0.015;
-    const end = t + dur;
-    const v = inst === 'lead' ? vol * 0.55 : vol;
+  } else if (inst === 'marimba' || inst === 'bell') {
+    // marimba: a soft wooden mallet; bell (glockenspiel): metal, higher and longer
+    const bell = inst === 'bell';
+    const base = bell ? f * 2 : f;
+    const o1 = osc('sine', base), o2 = osc('sine', base * (bell ? 2.76 : 4));
+    const g2 = ctx.createGain();
+    o1.connect(g); o2.connect(g2); g2.connect(g);
+    const end = t + (bell ? 1.1 : 0.55);
     g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(v, t + a);
-    g.gain.setValueAtTime(v, Math.max(t + a, end - 0.06));
-    g.gain.exponentialRampToValueAtTime(0.001, end + 0.08);
-    o.start(t); lfo.start(t); o.stop(end + 0.1); lfo.stop(end + 0.1);
-  } else {
-    // bass
-    const o = ctx.createOscillator();
-    o.type = 'triangle';
-    o.frequency.value = f;
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, end);
+    g2.gain.setValueAtTime(bell ? 0.35 : 0.25, t);
+    g2.gain.exponentialRampToValueAtTime(0.001, t + (bell ? 0.4 : 0.08));
+    o1.start(t); o2.start(t); o1.stop(end); o2.stop(end);
+  } else if (inst === 'whistle') {
+    // a person whistling: a pure tone with a gentle vibrato, and a slide up into each note
+    // made by a tiny second tone (automating the vibrato'd frequency stalls Chromium)
+    const o = osc('sine', f);
+    const lfo = osc('sine', 6), lg = ctx.createGain();
+    lg.gain.value = f * 0.01;
+    lfo.connect(lg); lg.connect(o.frequency);
     o.connect(g);
     const end = t + dur;
-    g.gain.setValueAtTime(vol, t);
-    g.gain.setValueAtTime(vol * 0.8, Math.max(t + 0.02, end - 0.05));
-    g.gain.exponentialRampToValueAtTime(0.001, end + 0.05);
-    o.start(t);
-    o.stop(end + 0.08);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol * 0.5, t + 0.04);
+    g.gain.setValueAtTime(vol * 0.5, Math.max(t + 0.04, end - 0.05));
+    g.gain.exponentialRampToValueAtTime(0.001, end + 0.06);
+    o.start(t); lfo.start(t); o.stop(end + 0.08); lfo.stop(end + 0.08);
+    const sl = osc('sine', f * 0.94), sg = ctx.createGain();
+    sl.frequency.setValueAtTime(f * 0.94, t);
+    sl.frequency.linearRampToValueAtTime(f, t + 0.05);
+    sl.connect(sg); sg.connect(out);
+    sg.gain.setValueAtTime(vol * 0.25, t);
+    sg.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    sl.start(t); sl.stop(t + 0.07);
+  } else {
+    // tuba: a round, short brass "oom" and "pah"
+    const o1 = osc('triangle', f), o2 = osc('square', f);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = f * 3.5;
+    const g2 = ctx.createGain(); g2.gain.value = 0.25;
+    o1.connect(lp); o2.connect(g2); g2.connect(lp); lp.connect(g);
+    const end = t + Math.min(dur, 0.3);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.001, end + 0.08);
+    o1.start(t); o2.start(t); o1.stop(end + 0.1); o2.stop(end + 0.1);
   }
 }
 
 function drum(ctx, out, d, t, vol) {
-  if (d === 'K' || d === 'T') {
-    const big = d === 'T';
+  if (d === 'k') {
+    // a soft kick, more thump than boom
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = 'sine';
-    o.frequency.setValueAtTime(big ? 110 : 140, t);
-    o.frequency.exponentialRampToValueAtTime(big ? 42 : 55, t + (big ? 0.35 : 0.15));
-    g.gain.setValueAtTime(vol * (big ? 1.2 : 0.9), t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + (big ? 0.45 : 0.2));
+    o.frequency.setValueAtTime(120, t);
+    o.frequency.exponentialRampToValueAtTime(50, t + 0.12);
+    g.gain.setValueAtTime(vol * 0.9, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
     o.connect(g); g.connect(out);
-    o.start(t); o.stop(t + 0.5);
-    if (big) hit(ctx, out, t, 0.12, vol * 0.35, 'lowpass', 400);
-  } else if (d === 'S') {
-    hit(ctx, out, t, 0.09, vol * 0.45, 'bandpass', 1800);
-  } else if (d === 'h') {
-    hit(ctx, out, t, 0.035, vol * 0.18, 'highpass', 7000);
+    o.start(t); o.stop(t + 0.2);
+  } else if (d === 'c') {
+    // hand clap: a few quick noise bursts
+    for (let k = 0; k < 3; k++) hit(ctx, out, t + k * 0.012, 0.06, vol * 0.4, 'bandpass', 1400);
+  } else if (d === 's') {
+    hit(ctx, out, t, 0.05, vol * 0.22, 'highpass', 6000);
+  } else if (d === 'b') {
+    // woodblock: a hollow "tok"
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(vol * 0.5, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    o.connect(g); g.connect(out);
+    o.start(t); o.stop(t + 0.08);
   }
 }
 
@@ -294,6 +346,7 @@ function hit(ctx, out, t, dur, vol, type, f) {
 }
 
 export const MUSIC_TRACKS = Object.keys(TRACKS);
+export const JINGLE_NAMES = Object.keys(JINGLES);
 
 // Name of the tune playing now, or null (for the automated test).
 export const musicNow = () => (cur ? cur.name : null);

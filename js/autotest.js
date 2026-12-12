@@ -13,6 +13,8 @@ import { Farm } from './farm.js';
 import { defaultSave, sanitize, writeSlot, loadSlot, deleteSlot } from './save.js';
 import { runBot } from './bot.js';
 import { CELL } from './render.js';
+import { MUSIC_TRACKS, JINGLE_NAMES, playMusic, playJingle, musicNow, stopMusic } from './music.js';
+import { unlockAudio, audioState } from './audio.js';
 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const $ = q => document.querySelector(q);
@@ -383,6 +385,29 @@ export async function run({ game, view, params }) {
     check(report, 'bot reaches Lv12 within an hour', b.save.level >= 12, JSON.stringify(report.bot));
   } catch (e) { report.errors.push(`bot: ${e.stack}`); }
   try { await uiFlow(report, game); } catch (e) { report.errors.push(`ui: ${e.stack}`); }
+  try {
+    // every tune and jingle goes through the real player (instruments, chords, swing) without
+    // an error; headless Edge plays no sound, so this checks the code, not the ears
+    const errs = [];
+    const onErr = e => errs.push(String(e.message || e.reason));
+    window.addEventListener('error', onErr);
+    window.addEventListener('unhandledrejection', onErr);
+    unlockAudio();
+    await wait(200);
+    report.music = { audio: audioState() };
+    if (audioState() === 'running') {
+      for (const n of MUSIC_TRACKS) {
+        playMusic(n);
+        await wait(700);
+        check(report, `music ${n} plays`, musicNow() === n);
+      }
+      for (const n of JINGLE_NAMES) { playJingle(n); await wait(300); }
+      stopMusic();
+    }
+    window.removeEventListener('error', onErr);
+    window.removeEventListener('unhandledrejection', onErr);
+    check(report, 'music without errors', errs.length === 0, errs.join(' / '));
+  } catch (e) { report.errors.push(`music: ${e.stack}`); }
   report.ms = Math.round(performance.now() - t0);
   report.ok = report.errors.length === 0;
   out(report);

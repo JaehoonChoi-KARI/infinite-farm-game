@@ -2,7 +2,7 @@
 // The farm rules (farm.js), the bot and the balance tool all read these, so a change here
 // is measured the same way it is played.
 
-export const VERSION = '1.0.0';
+export const VERSION = '1.0.1';
 export const GAME_KEY = 'infarm'; // localStorage prefix: infarm.slot.1 … infarm.prefs
 
 // ---- crops ----------------------------------------------------------------------------

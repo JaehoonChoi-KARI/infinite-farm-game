@@ -126,8 +126,8 @@ function noise(dur, { vol = 0.25, freq = 1200, to = null, q = 0.8, delay = 0 } =
 
 const arp = (notes, step, opts) => notes.forEach((f, i) => tone(f, step * 1.8, { ...opts, delay: i * step }));
 
-// Merge notes climb the pentatonic scale with the crop step, so bigger merges sound higher.
-const PENTA = [523, 587, 659, 784, 880, 1047, 1175, 1319, 1568, 1760, 2093, 2349];
+// Merge notes climb the major scale (do re mi …) with the crop step, so bigger merges sound higher.
+const SCALE = [523, 587, 659, 698, 784, 880, 988, 1047, 1175, 1319, 1397, 1568];
 
 export const sfx = {
   plant() { if (ready('plant', 0.04)) { noise(0.07, { vol: 0.14, freq: 700, to: 300 }); tone(330, 0.07, { type: 'triangle', vol: 0.08, to: 440 }); } },
@@ -136,7 +136,7 @@ export const sfx = {
   drop() { if (ready('drop', 0.04)) tone(420, 0.06, { type: 'triangle', vol: 0.07, to: 330 }); },
   merge(step = 0) {
     if (!ready('merge', 0.05)) return;
-    const f = PENTA[Math.min(PENTA.length - 1, step)];
+    const f = SCALE[Math.min(SCALE.length - 1, step)];
     tone(f, 0.09, { type: 'square', vol: 0.07 });
     tone(f * 1.5, 0.14, { type: 'triangle', vol: 0.1, delay: 0.06 });
   },
