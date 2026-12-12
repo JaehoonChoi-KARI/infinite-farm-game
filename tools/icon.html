@@ -1,0 +1,40 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>icon</title>
+<style>html,body{margin:0;background:#bfe9ff;overflow:hidden}canvas{display:block;width:100vw;height:100vh}</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+// App icon renderer: screenshot this page at 512x512 / 192x192 / 180x180 (see README).
+import { drawCropDirect } from '../js/sprites.js';
+
+const c = document.getElementById('c');
+const n = Math.min(innerWidth, innerHeight);
+const dpr = window.devicePixelRatio || 1;
+c.width = c.height = n * dpr;
+const ctx = c.getContext('2d');
+ctx.scale(dpr, dpr);
+// sky and a round green hill
+const g = ctx.createLinearGradient(0, 0, 0, n);
+g.addColorStop(0, '#8fd3ff');
+g.addColorStop(1, '#dff5ff');
+ctx.fillStyle = g;
+ctx.fillRect(0, 0, n, n);
+ctx.fillStyle = '#9edb7e';
+ctx.beginPath();
+ctx.ellipse(n / 2, n * 1.02, n * 0.85, n * 0.42, 0, 0, Math.PI * 2);
+ctx.fill();
+// sun
+ctx.fillStyle = '#ffe27a';
+ctx.beginPath(); ctx.arc(n * 0.82, n * 0.18, n * 0.1, 0, Math.PI * 2); ctx.fill();
+// two crops merging into the golden one
+drawCropDirect(ctx, 1, n * 0.22, n * 0.66, n * 0.34);
+drawCropDirect(ctx, 2, n * 0.78, n * 0.66, n * 0.34);
+drawCropDirect(ctx, 11, n * 0.5, n * 0.45, n * 0.62);
+document.title = 'ready';
+</script>
+</body>
+</html>

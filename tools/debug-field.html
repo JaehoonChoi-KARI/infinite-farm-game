@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><pre id="test-out">...</pre>
+<script type="module">
+import { runBot } from '../js/bot.js';
+import { Farm } from '../js/farm.js';
+import { Bot } from '../js/bot.js';
+const q = new URLSearchParams(location.search);
+const L = +(q.get('L') || 22);
+const r = runBot({ untilLevel: L, maxSec: 6 * 3600 });
+const f = r.farm, bot = new Bot(f);
+const out = [`reached Lv${f.level} at ${(r.sec / 60).toFixed(1)} min, cap ${f.cap}, land ${f.cols}x${f.rows}`];
+const dump = () => { for (let y = 0; y < f.rows; y++) out.push(f.save.cells.slice(y * f.cols, (y + 1) * f.cols).map(c => (!c ? ' .' : c.s < 0 ? (c.w ? ' w' : ' s') : String(c.s).padStart(2))).join(' ')); };
+dump();
+let t = 0, tally = {};
+for (let m = 1; m <= 6; m++) {
+  const e0 = f.save.stats.earned, h0 = f.save.stats.harvests, mg0 = f.save.stats.merges;
+  for (let k = 0; k < 240; k++) { f.update(0.25); bot.step(0.25); f.events.length = 0; }
+  out.push(`min ${m}: earned ${f.save.stats.earned - e0} harvests ${f.save.stats.harvests - h0} merges ${f.save.stats.merges - mg0} money ${f.save.money} lv ${f.level} tally ${JSON.stringify(bot.tally)}`);
+}
+dump();
+document.getElementById('test-out').textContent = out.join('\n');
+</script>

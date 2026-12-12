@@ -1,0 +1,92 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>밸런스 측정</title>
+<style>body { font: 13px monospace; margin: 10px; }</style>
+</head>
+<body>
+<p>봇이 "보통 아이"처럼(1.4초에 한 번 누르기) 처음부터 플레이하며 농장 레벨마다 걸린 시간을 잽니다.
+쿼리: <code>until=160</code>(어느 레벨까지) <code>act=1.4</code>(누르는 간격, 초) <code>offline=1</code>(꺼 둔 동안 보상 비교) <code>every=10</code>(몇 레벨마다 줄을 찍을지)
+<code>calib=4</code>(목표 시간에 맞게 레벨업 값을 몇 번 고쳐 볼지: 결과의 <code>COST_ANCHORS</code>를 <code>js/data.js</code>에 붙입니다)</p>
+<pre id="test-out">측정 중...</pre>
+<script type="module">
+import { runBot, earnedPlaying, earnedOffline } from '../js/bot.js';
+import { tierOf, fmt, levelCost, TIERS, LEVEL_MINUTES, setCostOverride, SMART_LEVEL } from '../js/data.js';
+
+const q = new URLSearchParams(location.search);
+const until = +(q.get('until') || 160);
+const act = +(q.get('act') || 1.4);
+const every = +(q.get('every') || 10);
+const doOffline = q.get('offline') !== '0';
+// Calibration: run, compare each level's time with LEVEL_MINUTES, scale its cost toward the
+// target (smoothed over nearby levels so one lucky harvest does not swing it), run again.
+const calib = +(q.get('calib') || 0);
+const calibLog = [];
+if (calib) {
+  const tab = [];
+  for (let L = 1; L <= until + 1; L++) tab[L] = levelCost(L);
+  for (let pass = 0; pass < calib; pass++) {
+    setCostOverride(L => tab[L] ?? tab[tab.length - 1]);
+    const rr = runBot({ untilLevel: until, maxSec: 10 * 3600, actSec: act });
+    // compare total time over a window of levels: one 황금채소 can pay for several levels at
+    // once, so single levels are too lumpy to steer by
+    const W = 5;
+    const last = rr.save.level;
+    const next = tab.slice();
+    for (let L = 1; L < until; L++) {
+      if (L >= last) { next[L] = tab[L] * 0.55; continue; }
+      const a = Math.max(1, L - W), b = Math.min(last, L + W + 1);
+      let target = 0;
+      for (let k = a; k < b; k++) target += LEVEL_MINUTES(k) * 60;
+      const actual = Math.max(1, rr.reached[b] - rr.reached[a]);
+      next[L] = tab[L] * (target / actual) ** 0.7;
+    }
+    for (let L = 1; L < until; L++) tab[L] = next[L];
+    // costs never go down from one level to the next
+    for (let L = 2; L <= until; L++) tab[L] = Math.max(tab[L], tab[L - 1] * 1.005);
+    calibLog.push(`pass ${pass + 1}: reached Lv${rr.save.level} in ${(rr.sec / 60).toFixed(0)} min, Lv${SMART_LEVEL} at ${rr.reached[SMART_LEVEL] ? (rr.reached[SMART_LEVEL] / 60).toFixed(0) : '-'} min`);
+  }
+  setCostOverride(L => tab[L] ?? tab[tab.length - 1]);
+  const anchors = [];
+  for (let L = 1; L <= Math.min(until, SMART_LEVEL); L += L < 10 ? 3 : 5) anchors.push(`[${L}, ${Math.round(tab[L]).toPrecision(2) * 1}]`);
+  calibLog.push(`export let COST_ANCHORS = [${anchors.join(', ')}];`);
+}
+const SNAP = [5, 10, 15, 20, 30, 50, 80, 120, 150];
+const snaps = {};
+const crew = {}; // level → "workers count / sum of levels" when reached
+const t0 = performance.now();
+const r = runBot({ untilLevel: until, maxSec: 12 * 3600, actSec: act, onLevel: (L, sec, s) => { crew[L] = `${s.workers.length}명 Σlv${s.workers.reduce((a, w) => a + w.lv, 0)}`; if (SNAP.includes(L)) snaps[L] = JSON.parse(JSON.stringify(s)); } });
+const min = s => (s / 60).toFixed(1);
+const lines = [...calibLog, `until ${until}  act ${act}s  reached Lv${r.save.level} in ${min(r.sec)} min  `];
+lines.push('level  reach(min)  this(min)  cost        workers');
+let prev = 0;
+for (let L = 2; L <= r.save.level; L++) {
+  const t = r.reached[L];
+  if (L % every === 0 || L <= 10 || L === r.save.level) {
+    lines.push(`${String(L).padStart(5)}  ${min(t).padStart(10)}  ${min(t - (r.reached[L - 1] ?? 0)).padStart(9)}  ${fmt(levelCost(L)).padStart(9)}  ${crew[L]}`);
+  }
+}
+lines.push('', 'tier          from-to   minutes');
+for (let k = 0; k < TIERS.length; k++) {
+  const a = TIERS[k].from, b = TIERS[k + 1]?.from ?? until;
+  if (r.reached[a] === undefined) continue;
+  const end = r.reached[b] ?? r.sec;
+  lines.push(`${TIERS[k].name.padEnd(8)}  ${String(a).padStart(4)}-${String(b).padEnd(4)}  ${min(end - r.reached[a]).padStart(7)}`);
+}
+const ws = r.save.workers.reduce((m, w) => ((m[`${w.t}${w.lv}`] = (m[`${w.t}${w.lv}`] || 0) + 1), m), {});
+lines.push('', `bot actions: ${JSON.stringify(r.tally)}`);
+lines.push('', `workers at end: ${JSON.stringify(ws)}`, `stats: ${JSON.stringify(r.save.stats)}`);
+if (doOffline) {
+  lines.push('', '꺼 둔 동안 (24시간 꺼 둠) vs 15분 플레이로 번 돈');
+  for (const L of SNAP) {
+    if (!snaps[L]) continue;
+    const play = earnedPlaying(snaps[L], 15 * 60);
+    const off = earnedOffline(snaps[L], 24 * 3600);
+    lines.push(`Lv${String(L).padStart(3)}  play15 ${fmt(play).padStart(8)}  offline ${fmt(off).padStart(8)}  ratio ${(off / Math.max(1, play)).toFixed(2)}`);
+  }
+}
+document.getElementById('test-out').textContent = lines.join('\n');
+</script>
+</body>
+</html>
