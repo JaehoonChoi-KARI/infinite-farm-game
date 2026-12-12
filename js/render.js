@@ -205,15 +205,28 @@ export class Renderer {
     const ws = [...f.save.workers].sort((a, b) => a.y - b.y);
     for (const w of ws) {
       const s = f.ws.get(w.id);
-      const held = drag?.kind === 'worker' && drag.id === w.id;
+      const held = drag?.kind === 'worker' && drag.wid === w.id;
+      const zzz = !held && f.resting(w);
       const wx = held ? drag.wx : w.x * CELL, wy = held ? drag.wy : w.y * CELL;
       drawWorker(ctx, w.t, w.lv, wx, wy, CELL * 0.78, t + w.id, {
-        walking: s?.phase === 'walk' || s?.phase === 'stroll',
+        walking: !zzz && (s?.phase === 'walk' || s?.phase === 'stroll'),
         working: s?.phase === 'work',
         carry: s?.carry,
         held,
         dir: w.dir || 1,
       });
+      if (zzz) {
+        // resting: little Z's float up and fade
+        ctx.font = `900 ${CELL * 0.22}px ui-rounded, system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        for (let k = 0; k < 2; k++) {
+          const p = (t * 0.6 + k * 0.5 + w.id * 0.37) % 1;
+          ctx.globalAlpha = 1 - p;
+          ctx.fillStyle = '#6b5a8a';
+          ctx.fillText('z', wx + CELL * (0.25 + p * 0.2), wy - CELL * (0.8 + p * 0.45));
+        }
+        ctx.globalAlpha = 1;
+      }
       if (drag?.kind === 'worker' && !held && drag.target === w.id) {
         ctx.strokeStyle = '#fff'; ctx.lineWidth = CELL * 0.06;
         ctx.beginPath(); ctx.arc(w.x * CELL, w.y * CELL - CELL * 0.35, CELL * 0.45, 0, Math.PI * 2); ctx.stroke();

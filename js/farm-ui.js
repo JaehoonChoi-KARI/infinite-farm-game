@@ -13,6 +13,7 @@ import { workerIcon, cropIcon } from './sprites.js';
 import { CODEX } from './codex.js';
 import { uiScale, tapWord } from './device.js';
 
+const pct = x => +(x * 100).toFixed(1); // 0.009 → 0.9
 const DRAG_PX = 9; // a finger moving less than this is a tap
 const DOUBLE_TAP_MS = 420; // two taps on the same crop within this = harvest
 const EDGE_PX = 46; // dragging near the screen edge scrolls the land
@@ -67,7 +68,7 @@ export class FarmScreen {
       this.ui.feats.append(b);
     }
     const br = el('div', 'hud-br');
-    this.ui.workers = el('button', 'btn btn-workers', '<span class="wi"></span><span>일꾼</span>');
+    this.ui.workers = el('button', 'btn btn-workers', '<span class="wi"></span><span>일꾼</span><span class="rest-mark hidden">💤</span>');
     this.ui.workers.dataset.act = 'shop';
     this.ui.workers.querySelector('.wi').append(workerIcon('planter', 40));
     const zoom = el('div', 'zoom');
@@ -168,6 +169,7 @@ export class FarmScreen {
       case 'full': sfx.denied(); this.toast(`일꾼은 ${maxWorkers(this.farm.level)}명까지 둘 수 있어요. 같은 일꾼끼리 합쳐 보세요!`); break;
       case 'codexRead': this.done('codex'); sfx.coins(); this.toast(`📖 ${CROPS[e.step].name} 공부 완료! 💰 ${fmt(e.reward)} 받았어요`); this.hudKey = ''; break;
       case 'codexDone': sfx.levelUp(); playJingle('gold'); break;
+      case 'rest': this.hudKey = ''; this.toast(e.on ? '😴 심기 일꾼이 쉬어요. 씨앗을 안 사서 돈이 모여요' : '💪 심기 일꾼이 다시 씨앗을 심어요'); break;
       case 'gift': this.toast(`🎁 씨앗 살 돈을 선물로 받았어요 (${fmt(e.value)}원)`); break;
       default:
     }
@@ -298,7 +300,11 @@ export class FarmScreen {
     const f = this.farm;
     if (d.worker !== null) {
       const w = f.worker(d.worker);
-      if (w) { sfx.select(); this.toast(`${WORKERS[w.t].icon} ${WORKERS[w.t].name} Lv${w.lv}: ${WORKERS[w.t].desc}. 같은 일꾼끼리 끌어다 겹치면 레벨업!`); }
+      if (w) {
+        sfx.select();
+        const extra = w.t === 'planter' ? (f.plantingOn() ? ' 일꾼 버튼에서 쉬게 할 수 있어요.' : ' 지금은 쉬는 중이에요 💤') : '';
+        this.toast(`${WORKERS[w.t].icon} ${WORKERS[w.t].name} Lv${w.lv}: ${WORKERS[w.t].desc}. 같은 일꾼끼리 끌어다 겹치면 레벨업!${extra}`);
+      }
       return;
     }
     const i = d.cell;
@@ -372,7 +378,7 @@ export class FarmScreen {
   refreshHud(force = false) {
     const f = this.farm, s = f.save, u = this.ui;
     const cost = levelCost(f.level);
-    const key = `${Math.floor(s.money)}|${f.level}|${s.workers.length}|${s.codex.read.length}`;
+    const key = `${Math.floor(s.money)}|${f.level}|${s.workers.length}|${s.codex.read.length}|${s.rest.plant}`;
     if (force || key !== this.hudKey) {
       this.hudKey = key;
       u.money.innerHTML = `💰 <b>${fmt(s.money)}</b>`;
@@ -382,6 +388,7 @@ export class FarmScreen {
       u.level.classList.toggle('ready', can);
       const anyWorker = WORKER_KEYS.some(k => f.workerUnlocked(k));
       u.workers.classList.toggle('hidden', !anyWorker);
+      u.workers.querySelector('.rest-mark').classList.toggle('hidden', f.plantingOn());
       u.workers.classList.toggle('ready', anyWorker && f.canHire() && WORKER_KEYS.some(k => f.workerUnlocked(k) && s.money >= f.workerPrice(k)));
       let feats = false;
       for (const k of FEATURE_KEYS) {
@@ -493,6 +500,12 @@ export class FarmScreen {
       sfx.confirm();
       return;
     }
+    if (a === 'rest') {
+      f.setPlanting(!f.plantingOn());
+      sfx.select();
+      this.fillShop();
+      return;
+    }
     if (a.startsWith('hire:')) {
       const w = f.hire(a.slice(5));
       if (w) this.fillShop();
@@ -535,7 +548,7 @@ export class FarmScreen {
 
   fillShop() {
     const f = this.farm, card = this.modal.card;
-    card.querySelector('.sub').innerHTML = `🍚 일꾼들은 밥으로 수확한 채소의 <b>${Math.round(upkeepShare(f.save.workers.length) * 100)}%</b>를 먹어요 (한 명에 ${Math.round(upkeepShare(1) * 100)}%)<br>일꾼 <b>${f.save.workers.length} / ${maxWorkers(f.level)}</b>명 · 새 일꾼은 <b>Lv ${shopWorkerLevel(f.level)}</b> · 같은 일꾼끼리 끌어다 겹치면 레벨업 (최대 Lv ${maxWorkerLevel(f.level)})`;
+    card.querySelector('.sub').innerHTML = `🍚 일꾼들은 밥으로 수확한 채소의 <b>${pct(upkeepShare(f.save.workers.length))}%</b>를 먹어요 (한 명에 ${pct(upkeepShare(1))}%)<br>일꾼 <b>${f.save.workers.length} / ${maxWorkers(f.level)}</b>명 · 새 일꾼은 <b>Lv ${shopWorkerLevel(f.level)}</b> · 같은 일꾼끼리 끌어다 겹치면 레벨업 (최대 Lv ${maxWorkerLevel(f.level)})`;
     const list = card.querySelector('.shop-list');
     list.innerHTML = '';
     for (const k of WORKER_KEYS) {
@@ -543,7 +556,8 @@ export class FarmScreen {
       const row = el('div', 'shop-row');
       const pic = el('div', 'shop-pic');
       pic.append(workerIcon(k, 64, shopWorkerLevel(f.level)));
-      const info = el('div', 'shop-info', `<b>${W.name}</b><span>${W.desc}</span><small>가진 수: ${f.owned(k)}명</small>`);
+      const rest = k === 'planter' && !f.plantingOn();
+      const info = el('div', 'shop-info', `<b>${W.name}${rest ? ' 💤' : ''}</b><span>${W.desc}${k === 'robot' && rest ? ' (지금은 씨앗 심기만 쉬어요)' : ''}</span><small>가진 수: ${f.owned(k)}명</small>`);
       row.append(pic, info);
       if (!f.workerUnlocked(k)) {
         row.classList.add('locked');
@@ -553,6 +567,12 @@ export class FarmScreen {
         const b = el('button', 'btn btn-buy', `사기<br><small>${fmt(price)}</small>`);
         b.dataset.m = `hire:${k}`;
         b.disabled = f.save.money < price || !f.canHire();
+        if (k === 'planter') {
+          // 일하기 / 쉬기: stop buying seeds when saving up money
+          const t = el('button', `btn btn-rest ${rest ? 'off' : ''}`, rest ? '😴 쉬는 중<br><small>눌러서 일하기</small>' : '💪 일하는 중<br><small>눌러서 쉬기</small>');
+          t.dataset.m = 'rest';
+          row.append(t);
+        }
         row.append(b);
       }
       list.append(row);
@@ -631,7 +651,8 @@ export class FarmScreen {
         <li>🤝 같은 채소를 <b>끌어다 겹치면</b> 더 비싼 채소가 돼요. 벼 → 당근 → 토마토 → … → 고추 → <b>황금채소</b>!</li>
         <li>🧺 채소를 <b>두 번 ${t}${t}</b>하면 팔아서 돈을 벌어요. 주황 동그라미가 붙은 채소는 지금 레벨에서 더 못 합쳐요.</li>
         <li>⬆️ 돈이 모이면 <b>레벨업</b>! 땅이 넓어지고, 새 채소와 일꾼과 편한 버튼이 생겨요.</li>
-        <li>👨‍🌾 일꾼은 밭을 돌아다니며 일해요. 같은 일꾼끼리 끌어다 겹치면 레벨업해요.</li>
+        <li>👨‍🌾 일꾼은 밭을 돌아다니며 일해요. 같은 일꾼끼리 끌어다 겹치면 레벨업해요. 일꾼은 밥으로 수확한 채소를 조금 먹어요 🍚.</li>
+        <li>😴 돈을 모으고 싶으면 일꾼 버튼에서 심기 일꾼을 <b>쉬게</b> 해요. 씨앗을 안 사요.</li>
         <li>🔍 두 손가락으로 벌리거나 오므려서 크게·작게 봐요. 빈 곳을 끌면 밭이 움직여요.</li>
         <li>🌙 게임을 꺼 둬도 일꾼이 조금 일해요 (최대 ${OFFLINE_MAX_SEC / 3600}시간까지만 쳐요).</li>
       </ul>

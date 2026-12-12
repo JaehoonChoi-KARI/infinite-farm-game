@@ -325,9 +325,25 @@ export class Farm {
     return s;
   }
 
+  // ---- 쉬기: the player can send the planters to rest, to save money instead of buying seeds ----
+  plantingOn() { return !this.save.rest.plant; }
+  setPlanting(on) {
+    this.save.rest.plant = !on;
+    if (!on) {
+      // planters drop what they were heading for; robots only skip planting from now on
+      for (const w of this.save.workers) {
+        const s = this.ws.get(w.id);
+        if (s?.task?.job === 'plant') this.releaseWorker(w.id);
+      }
+    }
+    this.emit({ type: 'rest', on: !on });
+  }
+  resting(w) { return w.t === 'planter' && !this.plantingOn(); }
+
   updateWorker(w, dt) {
     const s = this.state(w);
     if (s.held) return; // in the player's hand
+    if (this.resting(w)) { if (s.task) this.releaseWorker(w.id); s.phase = 'idle'; s.timer = 0.3; return; } // 💤
     const lv = w.t === 'robot' ? w.lv + ROBOT_BONUS_LV : w.lv;
     if (s.phase === 'idle') {
       s.timer -= dt;
@@ -375,6 +391,7 @@ export class Farm {
 
   findTask(w, s) {
     for (const job of this.jobsOf(w.t)) {
+      if (job === 'plant' && !this.plantingOn()) continue;
       const t = this.pickTarget(job, w);
       if (t) {
         s.task = { job, ...t };

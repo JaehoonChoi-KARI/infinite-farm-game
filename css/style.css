@@ -172,6 +172,11 @@ h2 { font-size: 26px; margin-bottom: 8px; }
 .shop-info span { font-size: 15px; }
 .shop-info small { color: var(--ink2); }
 .shop-lock { font-weight: 900; color: var(--ink2); padding: 0 8px; }
+/* 일하기 / 쉬기 switch for the planters */
+.btn-rest { background: linear-gradient(180deg, #b8f5d6, var(--mint)); color: #fff; text-shadow: 0 1px 0 var(--mint2); padding: 6px 12px; font-size: 15px; line-height: 1.1; border-radius: 18px; }
+.btn-rest.off { background: linear-gradient(180deg, #e9e2f0, #c9bfd6); color: var(--ink); text-shadow: none; }
+.btn-rest small { font-size: 12px; }
+.btn-workers .rest-mark { font-size: 18px; margin-left: -2px; }
 .btn-buy { background: linear-gradient(180deg, #fff2a8, var(--sun)); padding: 6px 18px; font-size: 17px; line-height: 1.1; border-radius: 18px; }
 .btn-buy small { font-size: 13px; }
 

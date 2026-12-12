@@ -113,6 +113,21 @@ function ruleChecks(r) {
   simFor(f, 12);
   check(r, 'planter plants', f.save.cells.some(c => c), JSON.stringify(f.save.cells.filter(Boolean).length));
   check(r, 'worker limit', !f.hire('planter') && maxWorkers(5) === 1);
+  // 쉬기: resting planters buy no seeds; a robot skips only planting
+  f.save.cells.fill(null);
+  f.setPlanting(false);
+  const restMoney = f.save.money;
+  simFor(f, 12);
+  check(r, 'resting planter plants nothing', f.save.cells.every(c => !c) && f.save.money === restMoney && f.resting(f.save.workers[0]));
+  f.setPlanting(true);
+  simFor(f, 12);
+  check(r, 'planter works again', f.save.cells.some(c => c));
+  const g = newFarm(150);
+  g.save.cells.fill(null);
+  g.save.cells[0] = { s: 2 }; g.save.cells[g.save.cells.length - 1] = { s: 2 };
+  g.setPlanting(false);
+  simFor(g, 40);
+  check(r, 'resting: robot merges but does not plant', g.save.cells.filter(Boolean).length === 1 && g.save.cells.some(c => c && c.s === 3), JSON.stringify(g.save.cells.filter(Boolean)));
   f = newFarm(20);
   f.save.cells[0] = { s: 3 };
   f.save.cells[f.save.cells.length - 1] = { s: 3 };
@@ -297,6 +312,12 @@ async function uiFlow(r, game) {
   click($('[data-m="hire:planter"]'));
   await wait(40);
   step('hire from shop', f.save.workers.length === 1);
+  click($('[data-m="rest"]'));
+  await wait(30);
+  step('rest switch', !f.plantingOn() && $('[data-m="rest"]').classList.contains('off') && !$('.btn-workers .rest-mark').classList.contains('hidden'));
+  click($('[data-m="rest"]'));
+  await wait(30);
+  step('work switch', f.plantingOn() && !$('[data-m="rest"]').classList.contains('off'));
   click($('.modal-shop [data-m="close"]'));
   // two workers: drag one onto the other
   levelTo(9);
@@ -399,7 +420,7 @@ async function shot(game, params) {
   game.openSlot(1);
   const fs = game.farm;
   await wait(400);
-  if (scene === 'shop') fs.openShop();
+  if (scene === 'shop') { if (params.get('rest')) fs.farm.setPlanting(false); fs.openShop(); }
   if (scene === 'level') { fs.farm.save.money += levelCost(fs.farm.level); fs.farm.levelUp(); }
   if (scene === 'help') fs.openHelp();
   if (scene === 'codex') { fs.farm.save.codex.read = [0, 1, 2]; fs.openCodex(); }
